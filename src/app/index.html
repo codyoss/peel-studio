@@ -111,8 +111,12 @@
           </div>
 
           <div id="preview-pill-wrap" class="preview-pill-wrap hidden">
-            <div class="preview-pill" role="status">
-              Preview mode — open in a conversation side pane for AI edits
+            <form id="preview-draft-form" class="prompt-pill preview-draft-pill">
+              <input id="preview-draft-input" type="text" placeholder="Draft a prompt to paste into chat…" autocomplete="off" aria-label="Draft a prompt to copy into chat" />
+              <button type="submit" id="btn-copy-draft" class="preview-copy-btn" title="Copy prompt for chat">Copy for chat</button>
+            </form>
+            <div id="preview-pill" class="preview-pill" role="status">
+              No active chat connected yet — send a first message in chat (e.g. "Open Peel Studio") to unlock AI generation &amp; edits.
             </div>
           </div>
         </section>

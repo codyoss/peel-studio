@@ -205,6 +205,10 @@ const btnConfirmReplace = document.getElementById("btn-confirm-replace") as HTML
 const brushCursor = document.getElementById("brush-cursor") as HTMLDivElement;
 const promptBarWrap = document.getElementById("prompt-bar-wrap") as HTMLDivElement;
 const previewPillWrap = document.getElementById("preview-pill-wrap") as HTMLDivElement;
+const previewDraftForm = document.getElementById("preview-draft-form") as HTMLFormElement;
+const previewDraftInput = document.getElementById("preview-draft-input") as HTMLInputElement;
+const btnCopyDraft = document.getElementById("btn-copy-draft") as HTMLButtonElement;
+const previewPill = document.getElementById("preview-pill") as HTMLDivElement;
 const promptForm = document.getElementById("prompt-form") as HTMLFormElement;
 const promptInput = document.getElementById("prompt-input") as HTMLInputElement;
 const btnPromptSubmit = document.getElementById("btn-prompt-submit") as HTMLButtonElement;
@@ -684,7 +688,7 @@ function renderAll(opts?: { skipDrawer?: boolean; skipLayersOverlay?: boolean })
     btn.setAttribute("aria-pressed", String(isActive));
 
     const baseLabel = tool === "prompt" && isPreviewMode ? "Canvas view" : TOOL_LABELS[tool];
-    const label = disabled ? `${baseLabel} (conversation side pane only)` : baseLabel;
+    const label = disabled ? `${baseLabel} (connect an active chat first)` : baseLabel;
     btn.dataset.tooltip = label;
     btn.setAttribute("aria-label", label);
   });
@@ -699,9 +703,9 @@ function renderAll(opts?: { skipDrawer?: boolean; skipLayersOverlay?: boolean })
       emptyDesc.textContent =
         "Image file not found on disk — upload a new image or switch revision.";
     } else if (isPreviewMode) {
-      emptyTitle.textContent = "Drop an image to inspect";
+      emptyTitle.textContent = "Start a chat to generate, or drop an image";
       emptyDesc.textContent =
-        "Click to pick a file or drag & drop an image here to inspect and manage revisions.";
+        'Send a first message in chat (like "Open Peel Studio") to connect AI generation & edits, or click / drag an image here to inspect and export layers.';
     } else {
       emptyTitle.textContent = "Drop an image or generate one";
       emptyDesc.textContent =
@@ -751,8 +755,15 @@ function renderAll(opts?: { skipDrawer?: boolean; skipLayersOverlay?: boolean })
     state.statusMessage ||
     (state.status === "analyzing" ? "Analyzing your image…" : "Editing…");
 
-  // Preview mode pill vs bottom prompt bar
+  // Preview mode bar vs active prompt bar
   previewPillWrap.classList.toggle("hidden", !isPreviewMode);
+  if (isPreviewMode) {
+    previewDraftForm.classList.toggle("hidden", hasActiveImage);
+    previewPill.textContent = hasActiveImage
+      ? 'Read-only preview — send a message in chat or open Peel Studio in an active conversation side pane for AI edits.'
+      : 'No active chat connected yet — paste into chat on the left (or send "Open Peel Studio") to unlock AI edits.';
+    updatePreviewCopyButton();
+  }
   const hidePromptBar =
     isPreviewMode ||
     (Boolean(rev) && !hasActiveImage) ||
@@ -2092,6 +2103,53 @@ function updatePromptSubmitBtn() {
   btnPromptSubmit.disabled =
     !canSendMessage || state.status !== "idle" || promptInput.value.trim().length === 0;
 }
+
+function updatePreviewCopyButton() {
+  btnCopyDraft.textContent = previewDraftInput.value.trim()
+    ? "Copy for chat"
+    : 'Copy "Open Peel Studio"';
+}
+
+async function copyTextWithFallback(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const tmp = document.createElement("textarea");
+    tmp.value = text;
+    tmp.style.position = "fixed";
+    tmp.style.opacity = "0";
+    document.body.appendChild(tmp);
+    tmp.focus();
+    tmp.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    }
+    tmp.remove();
+    return ok;
+  }
+}
+
+previewDraftInput.addEventListener("input", updatePreviewCopyButton);
+previewDraftForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const raw = previewDraftInput.value.trim();
+  const toCopy = raw
+    ? `Generate ${raw} and open it in Peel Studio`
+    : "Open Peel Studio";
+  const copied = await copyTextWithFallback(toCopy);
+  if (copied) {
+    showToast("Copied! Paste into chat on the left to start.");
+  } else {
+    previewDraftInput.value = toCopy;
+    previewDraftInput.focus();
+    previewDraftInput.select();
+    showToast("Press Ctrl/Cmd+C, then paste into chat on the left.");
+  }
+});
 
 promptInput.addEventListener("input", updatePromptSubmitBtn);
 

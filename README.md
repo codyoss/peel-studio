@@ -42,8 +42,8 @@ git clone https://github.com/codyoss/peel-studio.git ~/.gemini/config/plugins/pe
 
 ## Usage
 
-1. **Side Pane (Full AI Editing):** Click **`+`** in the conversation side pane and choose **Peel Studio** (or ask your agent to *"Open my image in Peel Studio"*). Actions like Recolor, Erase, Restyle, Resize, and Extract Layer bridge automatically to Antigravity's built-in image generator and push updated revisions live back into the pane.
-2. **Global Sidebar (Preview Mode):** Click **Plugins → Peel Studio** in the left sidebar for a full-page view. Viewing, uploading, Undo/Redo, revision history, and inspecting/dragging/exporting transparent cutout layers work directly; AI editing actions require opening inside a conversation side pane.
+1. **Side Pane (Full AI Editing):** Click **`+`** in the conversation side pane and choose **Peel Studio** (or ask your agent to *"Open my image in Peel Studio"*). Actions like Recolor, Erase, Restyle, Resize, and Extract Layer bridge automatically to Antigravity's built-in image generator and push updated revisions live back into the pane. *(Tip: on a brand-new empty conversation, send your first message in chat—such as `Open Peel Studio` or `Generate … in Peel Studio`—so Antigravity creates the conversation and connects AI editing.)*
+2. **Global Sidebar (Preview Mode):** Click **Plugins → Peel Studio** in the left sidebar for a full-page view. Viewing, uploading, Undo/Redo, revision history, and inspecting/dragging/exporting transparent cutout layers work directly; AI editing actions require an active conversation side pane.
 
 ### Global State Model
 

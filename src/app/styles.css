@@ -1366,11 +1366,13 @@ html.is-inline body {
   color: var(--text-secondary);
 }
 
-/* Preview mode pill (global view without conversation) */
+/* Preview mode bar (global view or unstarted new conversation) */
 .preview-pill-wrap {
   width: 100%;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
   padding: 6px 6px 2px;
   flex-shrink: 0;
 }
@@ -1379,15 +1381,44 @@ html.is-inline body {
   display: none;
 }
 
+.preview-draft-pill {
+  padding-left: 14px;
+}
+
+.preview-draft-pill.hidden {
+  display: none;
+}
+
+.preview-copy-btn {
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(253, 216, 53, 0.4);
+  background: rgba(253, 216, 53, 0.16);
+  color: #ffe57f;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.preview-copy-btn:hover {
+  background: rgba(253, 216, 53, 0.26);
+  border-color: rgba(253, 216, 53, 0.65);
+}
+
 .preview-pill {
   padding: 6px 13px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.07);
   border: 1px solid var(--border);
   backdrop-filter: blur(18px);
   color: var(--text-secondary);
   font-size: 11.5px;
   text-align: center;
+  max-width: 460px;
+  line-height: 1.35;
 }
 
 .ref-chip {
