@@ -42,12 +42,12 @@ git clone https://github.com/codyoss/peel-studio.git ~/.gemini/config/plugins/pe
 
 ## Usage
 
-1. **Side Pane (Full AI Editing):** Click **`+`** in the conversation side pane and choose **Peel Studio** (or ask your agent to *"Open my image in Peel Studio"*). Actions like Recolor, Erase, Restyle, Resize, and Extract Layer bridge automatically to Antigravity's built-in image generator and push updated revisions live back into the pane. *(Tip: on a brand-new empty conversation, send your first message in chat—such as `Open Peel Studio` or `Generate … in Peel Studio`—so Antigravity creates the conversation and connects AI editing.)*
+1. **Side Pane (Full AI Editing):** Click **`+`** in the conversation side pane and choose **Peel Studio** (or ask your agent to *"Open my image in Peel Studio"*). Actions like Recolor, Erase, Restyle, Resize, and Extract Layer send a clean one-line `[Peel Studio] …` message to chat—while queueing structured parameters via MCP (`get_pending_action`)—and bridge automatically to Antigravity's built-in image generator to push updated revisions live back into the pane. *(Tip: on a brand-new empty conversation, send your first message in chat—such as `Open Peel Studio` or `Generate … in Peel Studio`—so Antigravity creates the conversation and connects AI editing.)*
 2. **Global Sidebar (Preview Mode):** Click **Plugins → Peel Studio** in the left sidebar for a full-page view. Viewing, uploading, Undo/Redo, revision history, and inspecting/dragging/exporting transparent cutout layers work directly; AI editing actions require an active conversation side pane.
 
 ### Global State Model
 
-Peel Studio persists a single shared `state.json` inside `${PLUGIN_DATA}` (defaulting to `./data/state.json` if `--data-dir` / `PEEL_STUDIO_DATA_DIR` is not set), alongside `uploads/`, `masks/`, `refs/`, and `exports/`. All conversations and Peel Studio views share this scratchpad.
+Peel Studio persists a single shared `state.json` inside `${PLUGIN_DATA}` (defaulting to `./data/state.json` if `--data-dir` / `PEEL_STUDIO_DATA_DIR` is not set), alongside `actions.json`, `uploads/`, `masks/`, `refs/`, and `exports/`. All conversations and Peel Studio views share this scratchpad.
 
 ---
 

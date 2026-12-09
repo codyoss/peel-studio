@@ -28806,6 +28806,7 @@ function parseDataDir() {
 }
 var DATA_DIR = parseDataDir();
 var STATE_FILE = path.join(DATA_DIR, "state.json");
+var ACTIONS_FILE = path.join(DATA_DIR, "actions.json");
 var UPLOADS_DIR = path.join(DATA_DIR, "uploads");
 var MASKS_DIR = path.join(DATA_DIR, "masks");
 var REFS_DIR = path.join(DATA_DIR, "refs");
@@ -28814,6 +28815,20 @@ var HTML_PATH = process.env.PEEL_STUDIO_APP_HTML || path.resolve(__dirname, "app
 for (const dir of [DATA_DIR, UPLOADS_DIR, MASKS_DIR, REFS_DIR, EXPORTS_DIR]) {
   fs.mkdirSync(dir, { recursive: true });
 }
+var ACTION_TYPES = [
+  "analyze_objects",
+  "recolor_object",
+  "edit_object",
+  "delete_object",
+  "prompt_edit",
+  "restyle",
+  "resize",
+  "erase_region",
+  "generate_new",
+  "extract_layer"
+];
+var MAX_QUEUED_ACTIONS = 50;
+var ACTION_TYPE_SET = new Set(ACTION_TYPES);
 var ALLOWED_IMAGE_EXTS = /* @__PURE__ */ new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"]);
 var MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 var HEX_COLOR_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
@@ -29004,6 +29019,80 @@ function loadState() {
 function saveState(state) {
   state.version += 1;
   writeStateFileAtomic(state);
+}
+function sanitizeStoredAction(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const a = raw;
+  if (typeof a.id !== "string" || !a.id.trim()) return null;
+  if (typeof a.action !== "string" || !ACTION_TYPE_SET.has(a.action)) return null;
+  if (typeof a.summary !== "string" || a.summary.length === 0) return null;
+  if (a.status !== "pending" && a.status !== "consumed" && a.status !== "cancelled") {
+    return null;
+  }
+  const payload = a.payload && typeof a.payload === "object" && !Array.isArray(a.payload) ? a.payload : {};
+  const record2 = {
+    id: a.id,
+    action: a.action,
+    summary: a.summary.slice(0, 500),
+    imagePath: typeof a.imagePath === "string" ? a.imagePath : null,
+    revisionId: typeof a.revisionId === "string" ? a.revisionId : null,
+    payload,
+    status: a.status,
+    createdAt: typeof a.createdAt === "string" && a.createdAt.trim() ? a.createdAt : (/* @__PURE__ */ new Date(0)).toISOString()
+  };
+  if (typeof a.consumedAt === "string" && a.consumedAt.trim()) {
+    record2.consumedAt = a.consumedAt;
+  }
+  return record2;
+}
+function writeActionsFileAtomic(actions) {
+  const trimmed = actions.length > MAX_QUEUED_ACTIONS ? actions.slice(actions.length - MAX_QUEUED_ACTIONS) : actions;
+  const tmp = `${ACTIONS_FILE}.tmp.${process.pid}.${crypto.randomBytes(3).toString("hex")}`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(trimmed, null, 2), "utf-8");
+    fs.renameSync(tmp, ACTIONS_FILE);
+  } catch (err) {
+    try {
+      fs.unlinkSync(tmp);
+    } catch {
+    }
+    throw err;
+  }
+}
+function backupAndResetCorruptActions() {
+  try {
+    fs.copyFileSync(ACTIONS_FILE, `${ACTIONS_FILE}.bak`);
+  } catch {
+  }
+  const fresh = [];
+  try {
+    writeActionsFileAtomic(fresh);
+  } catch {
+  }
+  return fresh;
+}
+function loadActions() {
+  if (!fs.existsSync(ACTIONS_FILE)) {
+    return [];
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(ACTIONS_FILE, "utf-8"));
+  } catch {
+    return backupAndResetCorruptActions();
+  }
+  if (!Array.isArray(parsed)) {
+    return backupAndResetCorruptActions();
+  }
+  const actions = [];
+  for (const item of parsed) {
+    const clean = sanitizeStoredAction(item);
+    if (clean) actions.push(clean);
+  }
+  return actions.length > MAX_QUEUED_ACTIONS ? actions.slice(actions.length - MAX_QUEUED_ACTIONS) : actions;
+}
+function saveActions(actions) {
+  writeActionsFileAtomic(actions);
 }
 function mimeFromPath(filePath) {
   const ext = path.extname(filePath).toLowerCase();
@@ -29474,6 +29563,58 @@ server.registerTool(
     };
   }
 );
+server.registerTool(
+  "get_pending_action",
+  {
+    title: "Get Pending Action",
+    description: "Retrieve and consume a pending Peel Studio UI action (by action_id or the latest pending action) along with its structured payload.",
+    inputSchema: {
+      action_id: external_exports.string().optional().describe("Optional action ID; defaults to the latest pending Peel Studio action.")
+    }
+  },
+  async (args) => {
+    const actions = loadActions();
+    const requestedId = args?.action_id?.trim();
+    let target = null;
+    if (requestedId) {
+      target = actions.find((a) => a.id === requestedId && a.status === "pending") ?? null;
+    } else {
+      for (let i = actions.length - 1; i >= 0; i -= 1) {
+        if (actions[i].status === "pending") {
+          target = actions[i];
+          break;
+        }
+      }
+    }
+    if (!target) {
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text: "No pending Peel Studio action found. Ask the user to retry from Peel Studio."
+          }
+        ]
+      };
+    }
+    target.status = "consumed";
+    target.consumedAt = (/* @__PURE__ */ new Date()).toISOString();
+    saveActions(actions);
+    const result = {
+      action_id: target.id,
+      action: target.action,
+      summary: target.summary,
+      image_path: target.imagePath,
+      revision_id: target.revisionId,
+      payload: target.payload,
+      created_at: target.createdAt
+    };
+    return {
+      content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+      structuredContent: result
+    };
+  }
+);
 function buildFullAppPayload(state) {
   const active = getActiveRevision(state);
   const summary = buildLightSummary(state);
@@ -29805,6 +29946,66 @@ K3(
     return {
       content: [{ type: "text", text: "ok" }],
       structuredContent: buildLightSummary(state)
+    };
+  }
+);
+K3(
+  server,
+  "app_queue_action",
+  {
+    description: "Queue a structured UI action for the agent to retrieve via get_pending_action.",
+    inputSchema: {
+      action: external_exports.enum(ACTION_TYPES),
+      summary: external_exports.string().min(1).max(500),
+      image_path: external_exports.string().nullable().optional(),
+      revision_id: external_exports.string().nullable().optional(),
+      payload: external_exports.record(external_exports.string(), external_exports.unknown()).optional()
+    },
+    _meta: APP_ONLY_META
+  },
+  async (args) => {
+    const actions = loadActions();
+    const record2 = {
+      id: `act_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`,
+      action: args.action,
+      summary: args.summary,
+      imagePath: args.image_path ?? null,
+      revisionId: args.revision_id ?? null,
+      payload: args.payload ?? {},
+      status: "pending",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    actions.push(record2);
+    const pruned = actions.length > MAX_QUEUED_ACTIONS ? actions.slice(actions.length - MAX_QUEUED_ACTIONS) : actions;
+    saveActions(pruned);
+    return {
+      content: [{ type: "text", text: "ok" }],
+      structuredContent: { actionId: record2.id }
+    };
+  }
+);
+K3(
+  server,
+  "app_cancel_action",
+  {
+    description: "Cancel a previously queued pending UI action if chat dispatch fails.",
+    inputSchema: {
+      action_id: external_exports.string().min(1)
+    },
+    _meta: APP_ONLY_META
+  },
+  async ({ action_id }) => {
+    const actions = loadActions();
+    const target = actions.find((a) => a.id === action_id);
+    let cancelled = false;
+    if (target && target.status === "pending") {
+      target.status = "cancelled";
+      saveActions(actions);
+      cancelled = true;
+    }
+    return {
+      content: [{ type: "text", text: "ok" }],
+      structuredContent: { ok: true, cancelled }
     };
   }
 );

@@ -512,6 +512,110 @@ function stopPolling() {
   // Keep lightweight version polling running so external agent edits sync live
 }
 
+const MAX_ACTION_SUMMARY_LEN = 500;
+
+function toSingleLine(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function truncateWithEllipsis(text: string, maxLen: number): string {
+  if (text.length <= maxLen) return text;
+  if (maxLen <= 1) return "…".slice(0, Math.max(0, maxLen));
+  let cut = maxLen - 1;
+  const code = text.charCodeAt(cut - 1);
+  if (code >= 0xd800 && code <= 0xdbff) {
+    cut -= 1;
+  }
+  return `${text.slice(0, cut).trimEnd()}…`;
+}
+
+function formatActionChatMessage(
+  actionType: string,
+  payload: Record<string, unknown>,
+  statusLabel: string
+): string {
+  let text: string;
+  switch (actionType) {
+    case "generate_new":
+    case "prompt_edit": {
+      const verb = actionType === "generate_new" ? "Generate" : "Edit";
+      const prompt = toSingleLine(payload.prompt);
+      const hasRef =
+        typeof payload.reference_image_path === "string" &&
+        payload.reference_image_path.trim().length > 0;
+      const suffix = hasRef ? " (with reference image)" : "";
+      if (!prompt) {
+        text = `[Peel Studio] ${verb}${suffix}`;
+      } else {
+        const prefix = `[Peel Studio] ${verb}: `;
+        const maxPromptLen = MAX_ACTION_SUMMARY_LEN - prefix.length - suffix.length;
+        text = `${prefix}${truncateWithEllipsis(prompt, maxPromptLen)}${suffix}`;
+      }
+      break;
+    }
+    case "analyze_objects":
+      text = "[Peel Studio] Analyze objects";
+      break;
+    case "recolor_object": {
+      const title = toSingleLine(payload.object_title) || "object";
+      const hex = toSingleLine(payload.target_hex);
+      text = hex
+        ? `[Peel Studio] Recolor ${title} to ${hex}`
+        : `[Peel Studio] Recolor ${title}`;
+      break;
+    }
+    case "edit_object": {
+      const title = toSingleLine(payload.object_title) || "object";
+      const edit = toSingleLine(payload.new_description_or_edit);
+      text = edit
+        ? `[Peel Studio] Edit ${title}: ${edit}`
+        : `[Peel Studio] Edit ${title}`;
+      break;
+    }
+    case "delete_object": {
+      const title = toSingleLine(payload.object_title) || "object";
+      text = `[Peel Studio] Remove ${title}`;
+      break;
+    }
+    case "restyle": {
+      const styleName = toSingleLine(payload.style_name) || "new style";
+      text = `[Peel Studio] Restyle as ${styleName}`;
+      break;
+    }
+    case "resize": {
+      const ratio = toSingleLine(payload.aspect_ratio);
+      text = ratio ? `[Peel Studio] Resize to ${ratio}` : "[Peel Studio] Resize";
+      break;
+    }
+    case "erase_region":
+      text = "[Peel Studio] Erase painted region";
+      break;
+    case "extract_layer": {
+      const title = toSingleLine(payload.object_title) || "object";
+      text = `[Peel Studio] Extract cutout: ${title}`;
+      break;
+    }
+    default: {
+      const fallback = toSingleLine(statusLabel) || toSingleLine(actionType) || "Action";
+      text = `[Peel Studio] ${fallback}`;
+      break;
+    }
+  }
+  return truncateWithEllipsis(toSingleLine(text), MAX_ACTION_SUMMARY_LEN);
+}
+
+async function resetStatusToIdle() {
+  const resetRes = await callAppTool<{ version?: number }>("app_set_status", {
+    status: "idle",
+    message: "",
+  });
+  adoptMutationVersion(resetRes);
+  state.status = "idle";
+  state.statusMessage = "";
+  renderAll();
+}
+
 async function dispatchAgentAction(
   actionType: string,
   payload: Record<string, unknown>,
@@ -524,48 +628,50 @@ async function dispatchAgentAction(
   }
   if (state.status !== "idle") return false;
 
-  const statusRes = await callAppTool<{ version?: number }>("app_set_status", {
-    status: statusMode,
-    message: statusLabel,
-  });
-  adoptMutationVersion(statusRes);
+  const rev = state.activeRevision;
+  const chatText = formatActionChatMessage(actionType, payload, statusLabel);
+
   state.status = statusMode;
   state.statusMessage = statusLabel;
   renderAll();
   startLiveSync();
 
-  const rev = state.activeRevision;
-  const lines = [
-    `[Peel Studio Action: ${actionType}]`,
-    rev ? `image_path: ${rev.imagePath}` : `image_path: none`,
-    rev ? `revision_id: ${rev.id}` : "",
-    ...Object.entries(payload).map(([k, v]) => {
-      const serialized =
-        typeof v === "string"
-          ? /[\r\n]/.test(v)
-            ? JSON.stringify(v)
-            : v
-          : JSON.stringify(v);
-      return `${k}: ${serialized}`;
-    }),
-  ].filter(Boolean);
+  const statusRes = await callAppTool<{ version?: number }>("app_set_status", {
+    status: statusMode,
+    message: statusLabel,
+  });
+  adoptMutationVersion(statusRes);
+
+  const queueRes = await callAppTool<{ actionId?: string }>("app_queue_action", {
+    action: actionType,
+    summary: chatText,
+    image_path: rev ? rev.imagePath : null,
+    revision_id: rev ? rev.id : null,
+    payload,
+  });
+  const actionId =
+    typeof queueRes?.actionId === "string" && queueRes.actionId.trim()
+      ? queueRes.actionId
+      : null;
+  if (!actionId) {
+    await resetStatusToIdle();
+    showToast("Could not queue edit request.");
+    return false;
+  }
 
   try {
-    await mcpApp.sendMessage({
+    const sendRes = await mcpApp.sendMessage({
       role: "user",
-      content: [{ type: "text", text: lines.join("\n") }],
+      content: [{ type: "text", text: chatText }],
     });
+    if (sendRes?.isError) {
+      throw new Error("Host rejected edit request message.");
+    }
     return true;
   } catch (err) {
     console.error("sendMessage failed", err);
-    const resetRes = await callAppTool<{ version?: number }>("app_set_status", {
-      status: "idle",
-      message: "",
-    });
-    adoptMutationVersion(resetRes);
-    state.status = "idle";
-    state.statusMessage = "";
-    renderAll();
+    await callAppTool("app_cancel_action", { action_id: actionId });
+    await resetStatusToIdle();
     showToast("Could not send edit request to conversation.");
     return false;
   }

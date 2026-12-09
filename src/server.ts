@@ -27,6 +27,7 @@ function parseDataDir(): string {
 
 const DATA_DIR = parseDataDir();
 const STATE_FILE = path.join(DATA_DIR, "state.json");
+const ACTIONS_FILE = path.join(DATA_DIR, "actions.json");
 const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
 const MASKS_DIR = path.join(DATA_DIR, "masks");
 const REFS_DIR = path.join(DATA_DIR, "refs");
@@ -79,6 +80,37 @@ export interface CanvasState {
   status: "idle" | "analyzing" | "editing";
   statusMessage: string;
 }
+
+const ACTION_TYPES = [
+  "analyze_objects",
+  "recolor_object",
+  "edit_object",
+  "delete_object",
+  "prompt_edit",
+  "restyle",
+  "resize",
+  "erase_region",
+  "generate_new",
+  "extract_layer",
+] as const;
+
+export type PeelActionType = (typeof ACTION_TYPES)[number];
+export type QueuedActionStatus = "pending" | "consumed" | "cancelled";
+
+export interface QueuedAction {
+  id: string;
+  action: PeelActionType;
+  summary: string;
+  imagePath: string | null;
+  revisionId: string | null;
+  payload: Record<string, unknown>;
+  status: QueuedActionStatus;
+  createdAt: string;
+  consumedAt?: string;
+}
+
+const MAX_QUEUED_ACTIONS = 50;
+const ACTION_TYPE_SET = new Set<string>(ACTION_TYPES);
 
 const ALLOWED_IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"]);
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024; // 25 MiB
@@ -334,6 +366,104 @@ function loadState(): CanvasState {
 function saveState(state: CanvasState): void {
   state.version += 1;
   writeStateFileAtomic(state);
+}
+
+function sanitizeStoredAction(raw: unknown): QueuedAction | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const a = raw as Record<string, unknown>;
+  if (typeof a.id !== "string" || !a.id.trim()) return null;
+  if (typeof a.action !== "string" || !ACTION_TYPE_SET.has(a.action)) return null;
+  if (typeof a.summary !== "string" || a.summary.length === 0) return null;
+  if (a.status !== "pending" && a.status !== "consumed" && a.status !== "cancelled") {
+    return null;
+  }
+
+  const payload: Record<string, unknown> =
+    a.payload && typeof a.payload === "object" && !Array.isArray(a.payload)
+      ? (a.payload as Record<string, unknown>)
+      : {};
+
+  const record: QueuedAction = {
+    id: a.id,
+    action: a.action as PeelActionType,
+    summary: a.summary.slice(0, 500),
+    imagePath: typeof a.imagePath === "string" ? a.imagePath : null,
+    revisionId: typeof a.revisionId === "string" ? a.revisionId : null,
+    payload,
+    status: a.status,
+    createdAt:
+      typeof a.createdAt === "string" && a.createdAt.trim()
+        ? a.createdAt
+        : new Date(0).toISOString(),
+  };
+
+  if (typeof a.consumedAt === "string" && a.consumedAt.trim()) {
+    record.consumedAt = a.consumedAt;
+  }
+
+  return record;
+}
+
+function writeActionsFileAtomic(actions: QueuedAction[]): void {
+  const trimmed =
+    actions.length > MAX_QUEUED_ACTIONS
+      ? actions.slice(actions.length - MAX_QUEUED_ACTIONS)
+      : actions;
+  const tmp = `${ACTIONS_FILE}.tmp.${process.pid}.${crypto.randomBytes(3).toString("hex")}`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(trimmed, null, 2), "utf-8");
+    fs.renameSync(tmp, ACTIONS_FILE);
+  } catch (err) {
+    try {
+      fs.unlinkSync(tmp);
+    } catch {
+      // ignore cleanup failures
+    }
+    throw err;
+  }
+}
+
+function backupAndResetCorruptActions(): QueuedAction[] {
+  try {
+    fs.copyFileSync(ACTIONS_FILE, `${ACTIONS_FILE}.bak`);
+  } catch {
+    // ignore backup failures
+  }
+  const fresh: QueuedAction[] = [];
+  try {
+    writeActionsFileAtomic(fresh);
+  } catch {
+    // ignore reset write failures
+  }
+  return fresh;
+}
+
+function loadActions(): QueuedAction[] {
+  if (!fs.existsSync(ACTIONS_FILE)) {
+    return [];
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fs.readFileSync(ACTIONS_FILE, "utf-8"));
+  } catch {
+    return backupAndResetCorruptActions();
+  }
+  if (!Array.isArray(parsed)) {
+    return backupAndResetCorruptActions();
+  }
+
+  const actions: QueuedAction[] = [];
+  for (const item of parsed) {
+    const clean = sanitizeStoredAction(item);
+    if (clean) actions.push(clean);
+  }
+  return actions.length > MAX_QUEUED_ACTIONS
+    ? actions.slice(actions.length - MAX_QUEUED_ACTIONS)
+    : actions;
+}
+
+function saveActions(actions: QueuedAction[]): void {
+  writeActionsFileAtomic(actions);
 }
 
 function mimeFromPath(filePath: string): string {
@@ -894,6 +1024,68 @@ server.registerTool(
   }
 );
 
+// 6. Retrieve and consume a queued Peel Studio UI action (plain tool — never renders an inline widget)
+server.registerTool(
+  "get_pending_action",
+  {
+    title: "Get Pending Action",
+    description:
+      "Retrieve and consume a pending Peel Studio UI action (by action_id or the latest pending action) along with its structured payload.",
+    inputSchema: {
+      action_id: z
+        .string()
+        .optional()
+        .describe("Optional action ID; defaults to the latest pending Peel Studio action."),
+    },
+  },
+  async (args) => {
+    const actions = loadActions();
+    const requestedId = args?.action_id?.trim();
+    let target: QueuedAction | null = null;
+    if (requestedId) {
+      target = actions.find((a) => a.id === requestedId && a.status === "pending") ?? null;
+    } else {
+      for (let i = actions.length - 1; i >= 0; i -= 1) {
+        if (actions[i].status === "pending") {
+          target = actions[i];
+          break;
+        }
+      }
+    }
+
+    if (!target) {
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text: "No pending Peel Studio action found. Ask the user to retry from Peel Studio.",
+          },
+        ],
+      };
+    }
+
+    target.status = "consumed";
+    target.consumedAt = new Date().toISOString();
+    saveActions(actions);
+
+    const result = {
+      action_id: target.id,
+      action: target.action,
+      summary: target.summary,
+      image_path: target.imagePath,
+      revision_id: target.revisionId,
+      payload: target.payload,
+      created_at: target.createdAt,
+    };
+
+    return {
+      content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+      structuredContent: result,
+    };
+  }
+);
+
 function buildFullAppPayload(state: CanvasState) {
   const active = getActiveRevision(state);
   const summary = buildLightSummary(state);
@@ -1239,6 +1431,71 @@ registerAppTool(
     return {
       content: [{ type: "text", text: "ok" }],
       structuredContent: buildLightSummary(state),
+    };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_queue_action",
+  {
+    description: "Queue a structured UI action for the agent to retrieve via get_pending_action.",
+    inputSchema: {
+      action: z.enum(ACTION_TYPES),
+      summary: z.string().min(1).max(500),
+      image_path: z.string().nullable().optional(),
+      revision_id: z.string().nullable().optional(),
+      payload: z.record(z.string(), z.unknown()).optional(),
+    },
+    _meta: APP_ONLY_META,
+  },
+  async (args) => {
+    const actions = loadActions();
+    const record: QueuedAction = {
+      id: `act_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`,
+      action: args.action,
+      summary: args.summary,
+      imagePath: args.image_path ?? null,
+      revisionId: args.revision_id ?? null,
+      payload: args.payload ?? {},
+      status: "pending",
+      createdAt: new Date().toISOString(),
+    };
+    actions.push(record);
+    const pruned =
+      actions.length > MAX_QUEUED_ACTIONS
+        ? actions.slice(actions.length - MAX_QUEUED_ACTIONS)
+        : actions;
+    saveActions(pruned);
+    return {
+      content: [{ type: "text", text: "ok" }],
+      structuredContent: { actionId: record.id },
+    };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_cancel_action",
+  {
+    description: "Cancel a previously queued pending UI action if chat dispatch fails.",
+    inputSchema: {
+      action_id: z.string().min(1),
+    },
+    _meta: APP_ONLY_META,
+  },
+  async ({ action_id }) => {
+    const actions = loadActions();
+    const target = actions.find((a) => a.id === action_id);
+    let cancelled = false;
+    if (target && target.status === "pending") {
+      target.status = "cancelled";
+      saveActions(actions);
+      cancelled = true;
+    }
+    return {
+      content: [{ type: "text", text: "ok" }],
+      structuredContent: { ok: true, cancelled },
     };
   }
 );
