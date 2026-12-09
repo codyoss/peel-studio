@@ -1,0 +1,29 @@
+{
+  "name": "peel-studio",
+  "displayName": "Peel Studio",
+  "version": "1.0.0",
+  "description": "Interactive side-pane image and cutout-layer studio with AI object selection, hotspot overlays, custom hex recoloring, brush erase, restyle presets, aspect-ratio resize, and transparent PNG layer peeling.",
+  "logo": "assets/logo.png",
+  "author": {
+    "name": "Cody Oss",
+    "url": "https://github.com/codyoss"
+  },
+  "homepage": "https://github.com/codyoss/peel-studio",
+  "repository": "https://github.com/codyoss/peel-studio",
+  "license": "MIT",
+  "keywords": [
+    "image-editor",
+    "layers",
+    "cutout",
+    "transparent-png",
+    "recolor",
+    "erase",
+    "mcp-app",
+    "nano-banana"
+  ],
+  "suggestedPrompts": [
+    "Open my latest generated image in Peel Studio and detect selectable objects",
+    "Generate a cozy desk scene and open it in Peel Studio so I can recolor objects",
+    "Peel out a transparent PNG cutout layer of the main subject from my image"
+  ]
+}
