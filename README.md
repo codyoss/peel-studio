@@ -66,6 +66,12 @@ agy plugin validate . --strict
 
 ---
 
+## Disclaimer
+
+This is not an officially supported Google product. Peel Studio is an independent personal project and is not affiliated with, endorsed by, or maintained by Google.
+
+---
+
 ## License
 
 [MIT](./LICENSE) © Cody Oss
