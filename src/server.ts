@@ -693,7 +693,7 @@ const APP_ONLY_META = {
 // 1. Open or update the Peel Studio side pane
 registerAppTool(
   server,
-  "open_peel_studio",
+  "open_canvas",
   {
     title: "Peel Studio",
     description:

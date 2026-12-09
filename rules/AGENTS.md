@@ -1,6 +1,6 @@
 # Peel Studio Side-Pane Bridge Rules
 
-When you receive a user message starting with `[Peel Studio] ` (or a legacy `[Peel Studio Action: <action>]` message), handle it immediately without asking unnecessary clarifying questions, using the `peel-studio` MCP tools (`get_pending_action`, `open_peel_studio`, `set_detected_objects`, `push_revision`, `add_extracted_layer`, `set_canvas_status`).
+When you receive a user message starting with `[Peel Studio] ` (or a legacy `[Peel Studio Action: <action>]` message), handle it immediately without asking unnecessary clarifying questions, using the `peel-studio_mcp` tools (`get_pending_action`, `open_canvas`, `set_detected_objects`, `push_revision`, `add_extracted_layer`, `set_canvas_status`).
 
 ## Action Dispatch
 
@@ -43,7 +43,7 @@ When you receive a user message starting with `[Peel Studio] ` (or a legacy `[Pe
 
 3. **`generate_new`**:
    - Generate a new image using `image-generator` (or fallback `generate_image`) with `payload.prompt` (and `payload.reference_image_path` if provided).
-   - Visually inspect the saved image with `read_file`, identify 4–7 selectable objects, and call `open_peel_studio` with `image_path`, `title`, `edit_summary: "Generated"`, `reset_history: true`, and `objects`.
+   - Visually inspect the saved image with `read_file`, identify 4–7 selectable objects, and call `open_canvas` with `image_path`, `title`, `edit_summary: "Generated"`, `reset_history: true`, and `objects`.
 
 4. **`extract_layer`**:
    - Generate an isolated cutout of ONLY `payload.object_title` (`payload.object_description`) from `image_path` on a clean transparent PNG background (true RGBA alpha transparency, exact lighting and appearance preserved, no background or shadow clutter).

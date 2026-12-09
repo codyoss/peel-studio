@@ -29288,7 +29288,7 @@ var APP_ONLY_META = {
 };
 K3(
   server,
-  "open_peel_studio",
+  "open_canvas",
   {
     title: "Peel Studio",
     description: "Open the interactive Peel Studio side pane. Optionally load an image file path and pre-detected selectable objects.",
