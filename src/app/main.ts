@@ -176,7 +176,7 @@ const TOOL_LABELS: Record<ToolMode, string> = {
 
 // ---- DOM elements ----
 const appEl = document.getElementById("app") as HTMLDivElement;
-const btnUpload = document.getElementById("btn-upload") as HTMLButtonElement;
+const btnNewCanvas = document.getElementById("btn-new-canvas") as HTMLButtonElement;
 const btnHistory = document.getElementById("btn-history") as HTMLButtonElement;
 const statusDot = document.getElementById("status-dot") as HTMLSpanElement;
 const revLabel = document.getElementById("rev-label") as HTMLSpanElement;
@@ -198,6 +198,7 @@ const busyOverlay = document.getElementById("busy-overlay") as HTMLDivElement;
 const busyText = document.getElementById("busy-text") as HTMLDivElement;
 const btnBusyCancel = document.getElementById("btn-busy-cancel") as HTMLButtonElement;
 const confirmOverlay = document.getElementById("confirm-overlay") as HTMLDivElement;
+const confirmTitle = document.getElementById("confirm-title") as HTMLDivElement;
 const confirmSub = document.getElementById("confirm-sub") as HTMLDivElement;
 const btnConfirmCancel = document.getElementById("btn-confirm-cancel") as HTMLButtonElement;
 const btnConfirmReplace = document.getElementById("btn-confirm-replace") as HTMLButtonElement;
@@ -249,6 +250,7 @@ let hoveredObjectId: string | null = null;
 let activeLayerId: string | null = null;
 let attachedRef: { name: string; path: string } | null = null;
 let pendingUploadFile: File | null = null;
+let pendingConfirmAction: "upload" | "new_canvas" | null = null;
 let brushSize = 32;
 let hasMaskStrokes = false;
 let isPaintingMask = false;
@@ -651,7 +653,7 @@ function renderAll(opts?: { skipDrawer?: boolean; skipLayersOverlay?: boolean })
   }
 
   // Topbar
-  btnUpload.disabled = isBusy;
+  btnNewCanvas.disabled = isBusy;
   btnHistory.disabled = isBusy || !state.revisions.length;
   btnUndo.disabled = !state.canUndo || isBusy;
   btnRedo.disabled = !state.canRedo || isBusy;
@@ -2175,18 +2177,74 @@ refInput.addEventListener("change", () => {
   reader.readAsDataURL(file);
 });
 
-// ---- Upload, Replace-History Confirmation & Drag-and-Drop ----
+// ---- New Canvas, Upload, Replace-History Confirmation & Drag-and-Drop ----
 function closeConfirmOverlay() {
   pendingUploadFile = null;
+  pendingConfirmAction = null;
   confirmOverlay.classList.add("hidden");
 }
 
 function openUploadConfirm(file: File) {
   pendingUploadFile = file;
+  pendingConfirmAction = "upload";
   const count = state.revisions.length;
+  confirmTitle.textContent = "Replace current history?";
   confirmSub.textContent = `Loading "${file.name}" will replace ${count} existing revision${count === 1 ? "" : "s"}.`;
+  btnConfirmReplace.textContent = "Replace";
   confirmOverlay.classList.remove("hidden");
   btnConfirmReplace.focus();
+}
+
+function openNewCanvasConfirm() {
+  pendingUploadFile = null;
+  pendingConfirmAction = "new_canvas";
+  const count = state.revisions.length;
+  confirmTitle.textContent = "Start a new image?";
+  confirmSub.textContent = `This clears the current canvas and ${count} revision${count === 1 ? "" : "s"}. Saved exports stay on disk.`;
+  btnConfirmReplace.textContent = "New image";
+  confirmOverlay.classList.remove("hidden");
+  btnConfirmReplace.focus();
+}
+
+async function performClearCanvas() {
+  if (state.status !== "idle") return;
+  const res = await callAppTool<CanvasStatePayload>("app_clear_canvas");
+  if (res) {
+    activeTool = "prompt";
+    selectedObjectId = null;
+    hoveredObjectId = null;
+    activeLayerId = null;
+    attachedRef = null;
+    lastLoadedRevisionId = null;
+    thumbCache.clear();
+    clearMaskCanvas();
+    closeColorPopover();
+    closeMenus();
+    appEl.style.setProperty("--ambient-r", "92");
+    appEl.style.setProperty("--ambient-g", "74");
+    appEl.style.setProperty("--ambient-b", "32");
+    applyState(res);
+    showToast("Ready for a new image");
+    if (canSendMessage) {
+      requestAnimationFrame(() => promptInput.focus());
+    }
+  } else {
+    showToast("Could not clear canvas.");
+  }
+}
+
+function requestNewCanvas() {
+  if (state.status !== "idle") return;
+  closeColorPopover();
+  closeMenus();
+  if (state.revisions.length === 0) {
+    activeTool = "prompt";
+    attachedRef = null;
+    renderAll();
+    if (canSendMessage) promptInput.focus();
+    return;
+  }
+  openNewCanvasConfirm();
 }
 
 function performImageUpload(file: File) {
@@ -2228,16 +2286,19 @@ function handleImageFile(file: File) {
 
 btnConfirmCancel.addEventListener("click", closeConfirmOverlay);
 btnConfirmReplace.addEventListener("click", () => {
+  const action = pendingConfirmAction;
   const file = pendingUploadFile;
   closeConfirmOverlay();
-  if (file && state.status === "idle") {
+  if (state.status !== "idle") return;
+  if (action === "upload" && file) {
     performImageUpload(file);
+  } else if (action === "new_canvas") {
+    performClearCanvas();
   }
 });
 
-btnUpload.addEventListener("click", () => {
-  if (state.status !== "idle") return;
-  fileInput.click();
+btnNewCanvas.addEventListener("click", () => {
+  requestNewCanvas();
 });
 emptyState.addEventListener("click", () => {
   if (state.status !== "idle") return;
@@ -2302,7 +2363,12 @@ btnMore.addEventListener("click", (e) => {
   moreMenu.innerHTML = "";
   const items: Array<{ label: string; action: () => void; disabled?: boolean }> = [
     {
-      label: "Upload new image…",
+      label: "New image",
+      disabled: isBusy || !state.revisions.length,
+      action: () => requestNewCanvas(),
+    },
+    {
+      label: "Upload image from disk…",
       disabled: isBusy,
       action: () => fileInput.click(),
     },

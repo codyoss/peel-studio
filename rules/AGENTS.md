@@ -39,7 +39,7 @@ When you receive a user message starting with `[Peel Studio Action: <action>]`, 
 
 3. **`generate_new`**:
    - Generate a new image using `image-generator` (or fallback `generate_image`) with `prompt` (and `reference_image_path` if provided).
-   - Visually inspect the saved image with `read_file`, identify 4–7 selectable objects, and call `open_peel_studio` with `image_path`, `title`, `edit_summary: "Generated"`, and `objects`.
+   - Visually inspect the saved image with `read_file`, identify 4–7 selectable objects, and call `open_peel_studio` with `image_path`, `title`, `edit_summary: "Generated"`, `reset_history: true`, and `objects`.
 
 4. **`extract_layer`**:
    - Generate an isolated cutout of ONLY `object_title` (`object_description`) from `image_path` on a clean transparent PNG background (true RGBA alpha transparency, exact lighting and appearance preserved, no background or shadow clutter).

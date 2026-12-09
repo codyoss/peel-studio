@@ -29591,6 +29591,27 @@ K3(
 );
 K3(
   server,
+  "app_clear_canvas",
+  {
+    description: "Clear the active image and revision history to start a fresh canvas.",
+    inputSchema: {},
+    _meta: APP_ONLY_META
+  },
+  async () => {
+    const state = loadState();
+    state.revisions = [];
+    state.activeIndex = -1;
+    state.status = "idle";
+    state.statusMessage = "";
+    saveState(state);
+    return {
+      content: [{ type: "text", text: "ok" }],
+      structuredContent: buildFullAppPayload(state)
+    };
+  }
+);
+K3(
+  server,
   "app_upload_image",
   {
     description: "Upload a local image from the UI into Peel Studio.",
