@@ -26,6 +26,13 @@ git clone https://github.com/codyoss/peel-studio.git ~/.gemini/config/plugins/pe
 
 > **Prerequisite:** **Node.js 20+** on your `PATH`. Pre-built self-contained bundles (`dist/server.mjs` and `dist/app.html`) are committed in the repository, so no `npm install` or build step is required after installing.
 
+### Optional: Allowlist Peel Studio MCP Tools
+
+Under Antigravity's **Request Review** and **Auto** permission presets, MCP tools prompt for approval by default. To allow all Peel Studio tools at once instead of approving each one individually:
+
+- On the first tool approval prompt, edit the target field from `peel-studio_studio/<tool>` to `peel-studio_studio/*` and select **Yes, and always allow**; or
+- Add `mcp(peel-studio_studio/*)` under **Settings → Permission Grants → Allow**.
+
 ---
 
 ## Features
